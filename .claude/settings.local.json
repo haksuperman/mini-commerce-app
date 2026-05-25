@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pip show *)",
+      "Bash(pip3 --version)",
+      "Read(//opt/homebrew/bin/**)",
+      "Read(//Users/haksu/.pyenv/**)",
+      "Read(//usr/local/**)",
+      "Bash(brew list *)",
+      "Bash(curl -sSL https://install.python-poetry.org)",
+      "Bash(python3 -)",
+      "Bash(brew install *)",
+      "Bash(echo \"exit: $?\")",
+      "Bash(python3.12 -)"
+    ]
+  }
+}

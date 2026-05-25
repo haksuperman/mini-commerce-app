@@ -1,0 +1,120 @@
+# ============================================================
+# Mini Commerce — Local Infrastructure (full stack)
+# mysql + redis + backend (FastAPI) + frontend (React/nginx)
+# ============================================================
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: mini-commerce-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: localdev-root
+      MYSQL_DATABASE: minicommerce
+      MYSQL_USER: minicommerce
+      MYSQL_PASSWORD: localdev
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./scripts/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=mysql_native_password
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "minicommerce", "-plocaldev"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    logging: *default-logging
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: mini-commerce-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    logging: *default-logging
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-local}
+        BUILD_TIME: ${BUILD_TIME:-local}
+    image: mini-commerce-backend:latest
+    container_name: mini-commerce-backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env.example  # override with .env in production
+    environment:
+      # Override to use container hostnames
+      DATABASE_URL: mysql+asyncmy://minicommerce:localdev@mysql:3306/minicommerce
+      REDIS_URL: redis://redis:6379/0
+      RUN_MIGRATIONS_ON_START: "true"
+      SEED_ON_START: "true"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging: *default-logging
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # Baked into the static bundle at build time. Point at the backend as
+        # reachable from the *browser* (host), not the container network.
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+        VITE_GIT_COMMIT: ${GIT_COMMIT:-local}
+        VITE_BUILD_TIME: ${BUILD_TIME:-local}
+    image: mini-commerce-frontend:latest
+    container_name: mini-commerce-frontend
+    ports:
+      - "3000:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      # 127.0.0.1 (not localhost): nginx binds IPv4 only; localhost may hit ::1.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging: *default-logging
+    restart: unless-stopped
+
+volumes:
+  mysql_data:
+    driver: local
+  redis_data:
+    driver: local
